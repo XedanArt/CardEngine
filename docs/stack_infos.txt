@@ -12,3 +12,53 @@ Prisma => ORM pour gérer SQLite proprement
 JSON => Format des cartes, decks, règles exportables vers Unity
 Photoshop / Krita => Création des assets (cartes, UI, textures)
 Node.js => Backend local intégré à Electron si besoin (sauvegardes, logs)
+
+
+////////// STACK //////////
+Initialisation du projet : npm init -y
+Vite : npm install vite --save-dev
+=> npm list vite : 8.0.11
+
+React + ReactDOM : npm install react react-dom
+=> npm list react react-dom : 19.2.6
+
+TypeScript + types React : npm install -D typescript @types/react @types/react-dom
+=> initialisation : npx tsc --init
+=> npx tsc -v : 6.0.3
+
+Plugin React : npm install @vitejs/plugin-react --save-dev
+=> création fichier : vite.config.js
+=> npm list react react-dom : 16.2.6
+
+TailwindCSS : npm install -D tailwindcss postcss autoprefixer
+=> initialisation : npx tailwindcss init -p
+=> npm list tailwindcss : 4.2.4
+
+Plugin PostCSS : npm install -D @tailwindcss/postcss
+=> 
+
+Zustand : npm install zustand
+=> npm list zustand : 5.0.3
+
+Lucide-react : npm install lucide-react
+=> npm list lucide-react : 1.14.0
+
+Prisma + SQLite : 
+npm install prisma --save-dev
+npm install @prisma/client
+npx prisma init --datasource-provider sqlite
+=> npx prisma -v : 7.8.0
+
+Electron : npm install electron --save-dev
+=> npx electron : 41.5.0
+
+Node.js :
+=> node -v : 20.20.2
+
+concurrently : npm install concurrently --save-dev
+=>
+
+
+
+
+

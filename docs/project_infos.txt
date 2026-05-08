@@ -1,0 +1,10 @@
+Fonctionnement :
+game/types.ts : définit la structure des données.
+game/engine.ts : le moteur du jeu
+state/game.store.ts : relie l'UI (React) au moteur (engine.ts)
+
+UI :
+layout : ce qui structure l'écran
+cards : ce qui concerne les cartes
+game : composants liés au gameplay mais pas aux cartes
+ui : composants génériques réutilisables

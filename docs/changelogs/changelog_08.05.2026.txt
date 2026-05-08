@@ -1,0 +1,8 @@
+feat: add clean UI layout with Tailwind (Header, Sidebars, Board) and PostCSS config
+
+- Added modern dark layout with header, left/right sidebars and central board
+- Added Tailwind v4 integration with @tailwindcss/postcss
+- Added postcss.config.js
+- Cleaned App.tsx and main.tsx imports
+- Added modular components: Header, Sidebar, Board, Layout
+- Improved global structure and readability
