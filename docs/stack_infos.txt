@@ -1,0 +1,14 @@
+TypeScript => Langage principal, logique du jeu, règles, IA, structure des données
+React => Interface du jeu, plateau, cartes, sidebars, interactions
+Zustand => Gestion de l’état du jeu (deck, main, board, tours, IA)
+TailwindCSS => Style rapide, responsive, thèmes, UI du jeu
+Framer Motion => Animations (cartes qui glissent, flip 3D, transitions)
+Electron => Conteneur desktop pour lancer le jeu comme une vraie app
+Vite => Dev server ultra rapide, bundling
+PixiJS (optionnel) => Rendu 2D avancé si tu veux des animations plus fluides
+Konva.js (optionnel) => Manipulation d’éléments 2D plus poussée (drag, layers)
+SQLite => Stockage local (progression, decks, stats)
+Prisma => ORM pour gérer SQLite proprement
+JSON => Format des cartes, decks, règles exportables vers Unity
+Photoshop / Krita => Création des assets (cartes, UI, textures)
+Node.js => Backend local intégré à Electron si besoin (sauvegardes, logs)
