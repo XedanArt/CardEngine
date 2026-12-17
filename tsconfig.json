@@ -12,5 +12,5 @@
     "noUncheckedSideEffectImports": false,
     "noEmit": true
   },
-  "include": ["src", "vite.config.mjs"]
+  "include": ["src", "tests", "vite.config.mjs"]
 }

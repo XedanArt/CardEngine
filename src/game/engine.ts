@@ -1,379 +1,278 @@
-import {
-  CardDef,
-  CardInstance,
-  GameState,
-  LogEntry,
-  PlayerState,
-  Side,
-  SpellTarget,
-} from "./types"
-import { getCardDef } from "./cards"
+/**
+ * Moteur de règles — point d'entrée unique du jeu.
+ *
+ * Pureté : applyAction applique l'action sur un clone profond et retourne
+ * un nouvel état. Toute mutation d'état passe par ici.
+ * Les actions illégales lèvent une Error avec un message français clair.
+ *
+ * Déterminisme : aucune source d'aléa externe (le RNG est porté par l'état).
+ */
 
-// ============================================================
-// Moteur de jeu — 100% pur, aucune dépendance React/DOM.
-// Chaque fonction publique reçoit un GameState et renvoie un
-// NOUVEAU GameState (ou l'identique si l'action est illégale).
-// L'UI et l'IA n'ont qu'à appeler ces fonctions.
-// ============================================================
+import type { GameState, GameAction, SectorIndex } from "./types";
+import { DEFAULT_RULES, type GameRules } from "./rules";
+import { getCard } from "./cards";
+import { canPay, canAct, canDeploy, legalMoves, attackableTargets, canAttackBase } from "./query";
+import { performAttack } from "./combat";
+import { resolveEffects } from "./effects";
+import { applyMulligan, checkGameEnd, endTurn, logLine } from "./state";
 
-let uidCounter = 0
-const nextUid = () => `c${++uidCounter}`
+type DeployAction = Extract<GameAction, { type: "deploy" }>;
+type MoveAction = Extract<GameAction, { type: "move" }>;
+type AttackAction = Extract<GameAction, { type: "attack" }>;
+type StanceAction = Extract<GameAction, { type: "stance" }>;
+type TacticAction = Extract<GameAction, { type: "playTactic" }>;
+type EquipmentAction = Extract<GameAction, { type: "playEquipment" }>;
+type SupportAction = Extract<GameAction, { type: "playSupport" }>;
+type PassAction = Extract<GameAction, { type: "pass" }>;
+type MulliganAction = Extract<GameAction, { type: "mulligan" }>;
 
-// ---------- Helpers ----------
-
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
+/**
+ * Applique une action de jeu et retourne le nouvel état (clone profond).
+ * Lève une Error si l'action est illégale.
+ */
+export function applyAction(state: GameState, action: GameAction, rules: GameRules = DEFAULT_RULES): GameState {
+  if (state.phase === "over") {
+    throw new Error("La partie est terminée.");
   }
-  return a
+  const draft: GameState = structuredClone(state);
+  switch (action.type) {
+    case "mulligan":
+      applyMulligan(draft, action.side, action.handIndices, rules);
+      break;
+    case "deploy":
+      doDeploy(draft, action, rules);
+      break;
+    case "move":
+      doMove(draft, action, rules);
+      break;
+    case "attack":
+      doAttack(draft, action, rules);
+      break;
+    case "stance":
+      doStance(draft, action, rules);
+      break;
+    case "playTactic":
+      doPlayTactic(draft, action, rules);
+      break;
+    case "playEquipment":
+      doPlayEquipment(draft, action, rules);
+      break;
+    case "playSupport":
+      doPlaySupport(draft, action, rules);
+      break;
+    case "pass":
+      doPass(draft, action, rules);
+      break;
+    default: {
+      const unknown = action as GameAction;
+      throw new Error(`Action inconnue : ${String((unknown as { type?: string }).type)}.`);
+    }
+  }
+  // Victoire par élimination : immédiate après chaque action (règle établie §2).
+  checkGameEnd(draft);
+  return draft;
 }
 
-/** Clone profond : le moteur mutate librement sa copie privée. */
-function base(state: GameState): GameState {
-  return structuredClone(state)
-}
+/* ------------------------------------------------------------------ */
+/* Déploiement                                                          */
+/* ------------------------------------------------------------------ */
 
-export function sideOf(s: GameState, side: Side): PlayerState {
-  return side === "player" ? s.player : s.enemy
-}
+function doDeploy(state: GameState, a: DeployAction, rules: GameRules): void {
+  const p = state.players[a.side];
+  const defId = p.hand[a.handIndex];
+  if (defId === undefined) throw new Error("Déploiement : carte en main invalide.");
+  const card = getCard(defId);
+  if (card.kind !== "unit") throw new Error("Déploiement : la carte jouée n'est pas une unité.");
+  if (!canDeploy(state, a.side, a.handIndex, a.sector, rules)) {
+    throw new Error(`Déploiement : emplacement saturé, PC insuffisants ou carte invalide (coût ${card.cost} PC).`);
+  }
+  p.pc -= card.cost;
+  p.hand.splice(a.handIndex, 1);
 
-export function otherSide(side: Side): Side {
-  return side === "player" ? "enemy" : "player"
-}
-
-function pushLog(s: GameState, side: Side | "system", text: string) {
-  const entry: LogEntry = { turn: s.turn, side, text }
-  s.log = [...s.log, entry].slice(-200)
-}
-
-function instantiate(defId: string): CardInstance {
-  const def = getCardDef(defId)
-  const isMinion = def.type === "minion"
-  return {
-    uid: nextUid(),
+  const uid = `u${state.nextUid++}`;
+  const hp = card.stats ? card.stats.hp : 1;
+  state.units[uid] = {
+    uid,
     defId,
-    attack: isMinion ? def.attack ?? 0 : 0,
-    health: isMinion ? def.health ?? 1 : 0,
-    maxHealth: isMinion ? def.health ?? 1 : 0,
-    canAttack: false,
-    attacksUsed: 0,
+    side: a.side,
+    sector: a.sector,
+    position: "rear",
+    hp,
+    maxHp: hp,
+    stance: a.stance ?? card.stance ?? "offensive",
+    // Le déploiement compte comme l'activation de l'unité pour la manche (§7).
+    actedThisTurn: true,
+    movedThisTurn: false,
+    movedLastTurn: false,
+    arrivedTurn: state.turn,
+    frontSinceTurn: 0,
+    incursionSinceTurn: 0,
+    equipment: null,
+    dodgeUsedTurn: 0,
+    counterUsedTurn: 0,
+    marked: false,
+    adaptations: {},
+    statMods: {},
+  };
+  logLine(state, a.side, `${card.name} déployé(e) en arrière-garde du secteur ${a.sector + 1} (${card.cost} PC, posture ${a.stance}).`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Déplacement                                                           */
+/* ------------------------------------------------------------------ */
+
+function doMove(state: GameState, a: MoveAction, rules: GameRules): void {
+  const unit = state.units[a.unitUid];
+  if (!unit) throw new Error("Déplacement : unité introuvable.");
+  if (unit.side !== a.side) throw new Error("Déplacement : cette unité n'est pas la vôtre.");
+  if (!canAct(state, unit)) throw new Error("Déplacement : cette unité a déjà agi cette manche.");
+  if (!legalMoves(state, unit, rules).includes(a.to)) {
+    throw new Error("Déplacement : destination illégale (capacité ou restrictions de progression).");
+  }
+  if (!canPay(state, a.side, rules.costMove)) throw new Error(`Déplacement : PC insuffisants (${rules.costMove} requis).`);
+
+  state.players[a.side].pc -= rules.costMove;
+  unit.position = a.to;
+  unit.actedThisTurn = true;
+  unit.movedThisTurn = true;
+  if (a.to === "front" && unit.frontSinceTurn === 0) unit.frontSinceTurn = state.turn;
+  if (a.to === "incursion") unit.incursionSinceTurn = state.turn;
+  logLine(state, a.side, `Unité ${unit.uid} (${getCard(unit.defId).name}) déplacée vers ${positionLabel(a.to)} du secteur ${unit.sector + 1} (${rules.costMove} PC).`);
+}
+
+function positionLabel(pos: string): string {
+  switch (pos) {
+    case "rear":
+      return "arrière-garde";
+    case "front":
+      return "front";
+    case "incursion":
+      return "incursion";
+    default:
+      return pos;
   }
 }
 
-export function hasKeyword(inst: CardInstance, kw: string): boolean {
-  return getCardDef(inst.defId).keywords.includes(kw as CardDef["keywords"][number])
-}
+/* ------------------------------------------------------------------ */
+/* Attaque                                                                */
+/* ------------------------------------------------------------------ */
 
-// ---------- Création de partie ----------
+function doAttack(state: GameState, a: AttackAction, rules: GameRules): void {
+  const attacker = state.units[a.attackerUid];
+  if (!attacker) throw new Error("Attaque : unité attaquante introuvable.");
+  if (attacker.side !== a.side) throw new Error("Attaque : cette unité n'est pas la vôtre.");
+  if (!canAct(state, attacker)) throw new Error("Attaque : cette unité a déjà agi cette manche.");
 
-export type CreateGameOptions = {
-  playerHp?: number
-  enemyHp?: number
-  playerDeck?: string[]
-  enemyDeck?: string[]
-}
-
-export function createGame(opts: CreateGameOptions = {}): GameState {
-  const playerDeck = opts.playerDeck ?? []
-  const enemyDeck = opts.enemyDeck ?? []
-  const playerHp = opts.playerHp ?? 30
-  const enemyHp = opts.enemyHp ?? 30
-
-  const mkPlayer = (side: Side, name: string, hp: number, deckIds: string[]): PlayerState => ({
-    side,
-    hero: { name, health: hp, maxHealth: hp },
-    deck: shuffle(deckIds.map(instantiate)),
-    hand: [],
-    field: [],
-    graveyard: [],
-    mana: 0,
-    maxMana: 0,
-    fatigue: 0,
-  })
-
-  const s: GameState = {
-    player: mkPlayer("player", "Joueur", playerHp, playerDeck),
-    enemy: mkPlayer("enemy", "Adversaire", enemyHp, enemyDeck),
-    active: "player",
-    turn: 1,
-    phase: "playing",
-    log: [],
-  }
-  pushLog(s, "system", "La partie commence.")
-  // Main de départ : 3 cartes chacun
-  for (let i = 0; i < 3; i++) {
-    drawTopCard(s, "player")
-    drawTopCard(s, "enemy")
-  }
-  return beginTurn(s)
-}
-
-// ---------- Tirage / pioche ----------
-
-function drawTopCard(s: GameState, side: Side) {
-  const p = sideOf(s, side)
-  if (p.deck.length === 0) {
-    // Fatigue : le puits est vide, le héros encaisse
-    p.fatigue += 1
-    p.hero.health -= p.fatigue
-    pushLog(s, side, `Puits vide : fatigue (${p.fatigue} dégâts) !`)
-    return
-  }
-  const card = p.deck.shift()!
-  if (p.hand.length >= 10) {
-    // Main pleine : la carte est brûlée
-    p.graveyard.push(card)
-    pushLog(s, side, `Main pleine : ${getCardDef(card.defId).name} est brûlée.`)
-    return
-  }
-  p.hand.push(card)
-}
-
-// ---------- Tours ----------
-
-/** Début du tour du camp actif : mana, ready des sbires, pioche. */
-export function beginTurn(state: GameState): GameState {
-  const s = base(state)
-  if (s.phase !== "playing") return state
-
-  const p = sideOf(s, s.active)
-  p.maxMana = Math.min(10, p.maxMana + 1)
-  p.mana = p.maxMana
-
-  // Réveille les sbires du camp actif
-  for (const m of p.field) {
-    m.canAttack = m.attack > 0
-    m.attacksUsed = 0
-    m.rushOnly = false
-  }
-
-  drawTopCard(s, s.active)
-  resolveDeaths(s)
-  checkGameOver(s)
-  return s
-}
-
-/** Fin du tour actif : passage à l'autre camp + début de son tour. */
-export function endTurn(state: GameState): GameState {
-  const s = base(state)
-  if (s.phase !== "playing") return state
-  pushLog(s, s.active, "passe le tour.")
-  s.active = otherSide(s.active)
-  if (s.active === "player") s.turn += 1
-  return beginTurn(s)
-}
-
-// ---------- Jouer une carte ----------
-
-/** La carte peut-elle être jouée maintenant ? (mana + cible disponible) */
-export function canPlayCard(state: GameState, side: Side, inst: CardInstance | undefined): boolean {
-  if (!inst) return false
-  if (state.phase !== "playing" || state.active !== side) return false
-  const def = getCardDef(inst.defId)
-  const p = sideOf(state, side)
-  if (p.mana < def.cost) return false
-  if (def.type === "spell" && def.effect) {
-    const needsMinionTarget = def.effect.target === "enemyMinion" || def.effect.target === "anyMinion"
-    if (needsMinionTarget) {
-      const foe = sideOf(state, otherSide(side))
-      const own = sideOf(state, side)
-      const pool = def.effect.target === "enemyMinion" ? foe.field : [...foe.field, ...own.field]
-      if (pool.length === 0) return false
-    }
-  }
-  return true
-}
-
-/**
- * Joue une carte de la main.
- * `targetUid` est requis pour les sorts ciblés (sbire ou héros selon l'effet).
- * Renvoie l'état inchangé si l'action est illégale.
- */
-export function playCard(
-  state: GameState,
-  side: Side,
-  uid: string,
-  target?: { kind: "hero" } | { kind: "minion"; uid: string }
-): GameState {
-  if (!canPlayCard(state, side, sideOf(state, side).hand.find((c) => c.uid === uid)!)) return state
-
-  const s = base(state)
-  const p = sideOf(s, side)
-  const idx = p.hand.findIndex((c) => c.uid === uid)
-  if (idx === -1) return state
-
-  const inst = p.hand[idx]
-  const def = getCardDef(inst.defId)
-  p.mana -= def.cost
-  p.hand.splice(idx, 1)
-
-  if (def.type === "minion") {
-    inst.canAttack = def.keywords.includes("charge")
-    if (def.keywords.includes("rush")) inst.rushOnly = true
-    p.field.push(inst)
-    pushLog(s, side, `invoque ${def.name}.`)
-  } else if (def.effect) {
-    const ok = applySpell(s, side, inst, def, target)
-    if (!ok) return state // cible invalide : on annule tout
-    p.graveyard.push(inst)
-    pushLog(s, side, `lance ${def.name}.`)
-  }
-
-  resolveDeaths(s)
-  checkGameOver(s)
-  return s
-}
-
-function applySpell(
-  s: GameState,
-  side: Side,
-  inst: CardInstance,
-  def: CardDef,
-  target?: { kind: "hero" } | { kind: "minion"; uid: string }
-): boolean {
-  const eff = def.effect!
-  const me = sideOf(s, side)
-  const foe = sideOf(s, otherSide(side))
-
-  const resolveTarget = (spec: SpellTarget): { hero?: PlayerState; minion?: CardInstance } | null => {
-    switch (spec) {
-      case "enemyHero":
-        return { hero: foe }
-      case "friendlyHero":
-        return { hero: me }
-      case "enemyMinion": {
-        if (!target || target.kind !== "minion") return null
-        const m = foe.field.find((x) => x.uid === target.uid)
-        return m ? { minion: m } : null
-      }
-      case "anyMinion": {
-        if (!target || target.kind !== "minion") return null
-        const m = [...foe.field, ...me.field].find((x) => x.uid === target.uid)
-        return m ? { minion: m } : null
-      }
-      case "anyTarget": {
-        if (!target) return null
-        if (target.kind === "hero") return { hero: foe }
-        const m = [...foe.field, ...me.field].find((x) => x.uid === target.uid)
-        return m ? { minion: m } : null
-      }
-      case "none":
-        return { hero: me }
-    }
-  }
-
-  const resolved = resolveTarget(eff.target)
-  if (!resolved) return false
-
-  if (eff.kind === "damage") {
-    if (resolved.hero) {
-      resolved.hero.hero.health -= eff.amount
-      pushLog(s, "system", `${def.name} inflige ${eff.amount} dégâts au héros ${resolved.hero.hero.name}.`)
-    }
-    if (resolved.minion) {
-      resolved.minion.health -= eff.amount
+  if (a.targetUid === null) {
+    if (!canAttackBase(state, attacker)) {
+      throw new Error("Attaque : impossible d'attaquer la base (il faut occuper l'incursion depuis une manche précédente).");
     }
   } else {
-    // heal
-    if (resolved.hero) {
-      resolved.hero.hero.health = Math.min(
-        resolved.hero.hero.maxHealth,
-        resolved.hero.hero.health + eff.amount
-      )
-    }
-    if (resolved.minion) {
-      resolved.minion.health = Math.min(resolved.minion.maxHealth, resolved.minion.health + eff.amount)
+    const targets = attackableTargets(state, attacker, rules);
+    if (!targets.some((t) => t.targetUid === a.targetUid)) {
+      throw new Error("Attaque : cible hors de portée.");
     }
   }
-  return true
+  if (!canPay(state, a.side, rules.costAttack)) throw new Error(`Attaque : PC insuffisants (${rules.costAttack} requis).`);
+
+  state.players[a.side].pc -= rules.costAttack;
+  attacker.actedThisTurn = true;
+  performAttack(state, rules, attacker, a.targetUid);
 }
 
-// ---------- Combat ----------
+/* ------------------------------------------------------------------ */
+/* Posture                                                                */
+/* ------------------------------------------------------------------ */
 
-/** Le sbire peut-il attaquer la cible visée ? (règles : taunt, rush, 1 attaque/tour) */
-export function canAttack(state: GameState, side: Side, attackerUid: string, target: { kind: "hero" } | { kind: "minion"; uid: string }): boolean {
-  if (state.phase !== "playing" || state.active !== side) return false
-  const me = sideOf(state, side)
-  const foe = sideOf(state, otherSide(side))
-  const attacker = me.field.find((m) => m.uid === attackerUid)
-  if (!attacker || !attacker.canAttack || attacker.attacksUsed >= 1) return false
-  if (attacker.rushOnly && target.kind === "hero") return false
+function doStance(state: GameState, a: StanceAction, rules: GameRules): void {
+  const unit = state.units[a.unitUid];
+  if (!unit) throw new Error("Posture : unité introuvable.");
+  if (unit.side !== a.side) throw new Error("Posture : cette unité n'est pas la vôtre.");
+  if (!canAct(state, unit)) throw new Error("Posture : cette unité a déjà agi cette manche.");
+  if (!canPay(state, a.side, rules.costStance)) throw new Error(`Posture : PC insuffisants (${rules.costStance} requis).`);
 
-  // Provocation : si des sbires ennemis ont taunt, seule une cible taunt est légale
-  const taunts = foe.field.filter((m) => hasKeyword(m, "taunt"))
-  if (taunts.length > 0) {
-    if (target.kind === "hero") return false
-    if (!taunts.some((t) => t.uid === target.uid)) return false
+  state.players[a.side].pc -= rules.costStance;
+  unit.stance = a.stance;
+  unit.actedThisTurn = true;
+  logLine(state, a.side, `Unité ${unit.uid} passe en posture ${a.stance} (${rules.costStance} PC).`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Cartes non-unité                                                       */
+/* ------------------------------------------------------------------ */
+
+function doPlayTactic(state: GameState, a: TacticAction, rules: GameRules): void {
+  const p = state.players[a.side];
+  const defId = p.hand[a.handIndex];
+  if (defId === undefined) throw new Error("Tactique : carte en main invalide.");
+  const card = getCard(defId);
+  if (card.kind !== "tactic") throw new Error("Tactique : la carte jouée n'est pas une tactique.");
+  if (!canPay(state, a.side, card.cost)) throw new Error(`Tactique : PC insuffisants (${card.cost} requis).`);
+
+  p.pc -= card.cost;
+  p.hand.splice(a.handIndex, 1);
+  p.discard.push(defId);
+  logLine(state, a.side, `${card.name} — tactique jouée (${card.cost} PC).`);
+  resolveEffects({ state, rules, side: a.side, targetUid: a.targetUid }, card.effects ?? []);
+}
+
+function doPlayEquipment(state: GameState, a: EquipmentAction, rules: GameRules): void {
+  const p = state.players[a.side];
+  const defId = p.hand[a.handIndex];
+  if (defId === undefined) throw new Error("Équipement : carte en main invalide.");
+  const card = getCard(defId);
+  if (card.kind !== "equipment") throw new Error("Équipement : la carte jouée n'est pas un équipement.");
+  const unit = state.units[a.targetUnitUid];
+  if (!unit) throw new Error("Équipement : unité cible introuvable.");
+  if (unit.side !== a.side) throw new Error("Équipement : cible ennemie interdite.");
+  if (!canPay(state, a.side, card.cost)) throw new Error(`Équipement : PC insuffisants (${card.cost} requis).`);
+
+  p.pc -= card.cost;
+  p.hand.splice(a.handIndex, 1);
+  if (unit.equipment) {
+    // Une seule équipement actif par unité : l'ancien est remplacé (défaussé).
+    const oldId = unit.equipment;
+    p.discard.push(oldId);
+    logLine(state, a.side, `${getCard(oldId).name} remplacé(e) par ${card.name} (équipement unique par unité).`);
   }
-  return true
+  unit.equipment = defId;
+  logLine(state, a.side, `${card.name} équipé(e) sur l'unité ${unit.uid} (${card.cost} PC).`);
 }
 
-/**
- * Résout une attaque sbire -> cible. Dégâts mutuels si ça frappe un sbire.
- * Renvoie l'état inchangé si l'attaque est illégale.
- */
-export function attack(
-  state: GameState,
-  side: Side,
-  attackerUid: string,
-  target: { kind: "hero" } | { kind: "minion"; uid: string }
-): GameState {
-  if (!canAttack(state, side, attackerUid, target)) return state
+function doPlaySupport(state: GameState, a: SupportAction, rules: GameRules): void {
+  const p = state.players[a.side];
+  const defId = p.hand[a.handIndex];
+  if (defId === undefined) throw new Error("Soutien : carte en main invalide.");
+  const card = getCard(defId);
+  if (card.kind !== "support") throw new Error("Soutien : la carte jouée n'est pas un soutien.");
+  if (a.sector < 0 || a.sector >= state.sectors.length) throw new Error("Soutien : secteur invalide.");
+  if (!canPay(state, a.side, card.cost)) throw new Error(`Soutien : PC insuffisants (${card.cost} requis).`);
 
-  const s = base(state)
-  const me = sideOf(s, side)
-  const foe = sideOf(s, otherSide(side))
-  const attacker = me.field.find((m) => m.uid === attackerUid)!
-  const defName = getCardDef(attacker.defId).name
-
-  if (target.kind === "hero") {
-    foe.hero.health -= attacker.attack
-    pushLog(s, side, `${defName} attaque le héros ${foe.hero.name} (${attacker.attack} dégâts).`)
-  } else {
-    const t = foe.field.find((m) => m.uid === target.uid)
-    if (!t) return state
-    t.health -= attacker.attack
-    attacker.health -= t.attack // riposte
-    pushLog(s, side, `${defName} attaque ${getCardDef(t.defId).name} (${attacker.attack}/${t.attack}).`)
-  }
-
-  attacker.attacksUsed += 1
-  attacker.canAttack = false
-
-  resolveDeaths(s)
-  checkGameOver(s)
-  return s
-}
-
-// ---------- Morts & fin de partie ----------
-
-function resolveDeaths(s: GameState) {
-  for (const side of ["player", "enemy"] as Side[]) {
-    const p = sideOf(s, side)
-    const dead = p.field.filter((m) => m.health <= 0)
-    if (dead.length === 0) continue
-    p.field = p.field.filter((m) => m.health > 0)
-    for (const d of dead) {
-      p.graveyard.push(d)
-      pushLog(s, side, `${getCardDef(d.defId).name} meurt.`)
+  const sector = state.sectors[a.sector as SectorIndex];
+  if (sector.support) {
+    if (sector.support.side !== a.side) {
+      throw new Error("Soutien : ce secteur accueille déjà un soutien adverse.");
     }
+    // Remplacement du soutien allié existant.
+    p.discard.push(sector.support.defId);
+    logLine(state, a.side, `Soutien ${getCard(sector.support.defId).name} remplacé par ${card.name} (1 soutien actif par secteur).`);
   }
+  p.pc -= card.cost;
+  p.hand.splice(a.handIndex, 1);
+  sector.support = { side: a.side, defId };
+  logLine(state, a.side, `${card.name} — soutien actif placé au secteur ${a.sector + 1} (${card.cost} PC).`);
 }
 
-function checkGameOver(s: GameState) {
-  if (s.phase !== "playing") return
-  const pDead = s.player.hero.health <= 0
-  const eDead = s.enemy.hero.health <= 0
-  if (pDead && eDead) {
-    s.phase = "playerWon" // les deux tombent : arbitraire, au suivant
-    pushLog(s, "system", "Les deux héros tombent… match nul technique !")
-  } else if (eDead) {
-    s.phase = "playerWon"
-    pushLog(s, "system", "Victoire du joueur !")
-  } else if (pDead) {
-    s.phase = "enemyWon"
-    pushLog(s, "system", "Défaite…")
+/* ------------------------------------------------------------------ */
+/* Passer                                                                   */
+/* ------------------------------------------------------------------ */
+
+function doPass(state: GameState, a: PassAction, rules: GameRules): void {
+  const p = state.players[a.side];
+  if (p.passed) throw new Error("Ce côté a déjà passé pour cette manche.");
+  p.passed = true;
+  logLine(state, a.side, `Le côté ${a.side === "player" ? "joueur" : "adverse"} passe.`);
+  if (state.players.player.passed && state.players.enemy.passed) {
+    endTurn(state, rules);
   }
 }

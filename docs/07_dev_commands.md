@@ -6,15 +6,17 @@
 | `npm run electron` | attend que Vite répond (wait-on) puis ouvre Electron |
 | `npm start` | les deux : concurrently vite + electron |
 | `npx tsc --noEmit` | vérification des types (`noEmit: true`, aucun emit) |
+| `npm test` | Vitest (tests `tests/**/*.test.ts`, environnement node) |
+| `npm run build` | `tsc --noEmit` + `vite build` (bundle de prod dans `src/renderer/dist`) |
 
 ## Vérifications habituelles
 
 ```bash
 npx tsc --noEmit                      # 0 erreur attendu
-npm run dev                            # puis ouvrir http://127.0.0.1:5173
+npm test                               # 26 tests Vitest attendus (3 fichiers)
+npm run build                          # build de prod
+npm run dev                             # puis ouvrir http://127.0.0.1:5173
 ```
-
-Smoke test moteur (avant framework de test) : bundler un script avec esbuild puis `node`.
 
 ## Git
 

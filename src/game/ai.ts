@@ -1,88 +1,92 @@
-import { GameState } from "./types"
-import { getCardDef } from "./cards"
-import { attack, canAttack, endTurn, playCard } from "./engine"
+/**
+ * IA de test : politique gloutonne déterministe, côté « enemy ».
+ *
+ * Priorités : attaque de base légal > élimination favorable > déploiement
+ * (carte la moins chère, premier secteur avec capacité) > progression
+ * (arrière-garde → front) > passer.
+ *
+ * Aucune source d'aléa : l'IA est entièrement déterministe, ce qui permet
+ * des simulations reproductibles (même seed = même partie).
+ */
 
-// ============================================================
-// IA adverse — gloutonne (greedy) mais correcte.
-//
-// `aiStep` effectue UNE action à la fois (jouer 1 carte OU
-// attaquer une fois). L'UI l'appelle en boucle avec un délai
-// entre chaque pas : on voit l'IA "réfléchir" coup par coup.
-//
-// Quand plus rien à faire, elle renvoie l'état après fin de
-// tour (le tour passe au joueur).
-// ============================================================
+import type { GameState, GameAction, SectorIndex, Side } from "./types";
+import { DEFAULT_RULES, type GameRules } from "./rules";
+import { getCard } from "./cards";
+import {
+  canPay,
+  canAct,
+  canDeploy,
+  allUnitsOfSide,
+  legalMoves,
+  attackableTargets,
+  canAttackBase,
+  effectiveStats,
+} from "./query";
 
-export type AiStepResult = {
-  state: GameState
-  /** true si l'IA a terminé son tour (le joueur peut rejouer) */
-  done: boolean
-}
+const SIDE: Side = "enemy";
 
-function spellTargetFor(state: GameState, defId: string): { kind: "hero" } | { kind: "minion"; uid: string } | undefined {
-  const def = getCardDef(defId)
-  const eff = def.effect
-  if (!eff || eff.target === "none" || eff.target === "friendlyHero") return undefined
+/**
+ * Retourne la prochaine action de l'IA, ou null si elle n'a plus rien à faire
+ * (doit alors passer).
+ */
+export function chooseEnemyAction(state: GameState, rules: GameRules = DEFAULT_RULES): GameAction | null {
+  if (state.phase === "over") return null;
+  const p = state.players[SIDE];
+  if (p.passed) return null;
 
-  const foeField = state.player.field
-  if (eff.target === "enemyMinion" || eff.target === "anyMinion" || eff.target === "anyTarget") {
-    if (foeField.length > 0) {
-      // Cible le sbire joueur le plus menaçant que l'IA peut tuer, sinon le plus fort
-      const killable = foeField.filter((m) => eff.kind === "damage" && eff.amount >= m.health)
-      const pick =
-        (killable.length > 0 ? killable : foeField).slice().sort((a, b) => b.attack - a.attack)[0]
-      if (pick) return { kind: "minion", uid: pick.uid }
-    }
-  }
-  if (eff.target === "anyTarget") return { kind: "hero" }
-  return undefined
-}
-
-export function aiStep(state: GameState): AiStepResult {
-  if (state.phase !== "playing" || state.active !== "enemy") {
-    return { state, done: true }
-  }
-
-  // 1) Jouer la carte la plus chère possible (mana disponible)
-  const hand = state.enemy.hand
-  const affordable = hand
-    .map((c) => ({ c, def: getCardDef(c.defId) }))
-    .filter(({ def }) => def.cost <= state.enemy.mana)
-    .sort((a, b) => b.def.cost - a.def.cost)
-
-  for (const { c } of affordable) {
-    const target = spellTargetFor(state, c.defId)
-    const next = playCard(state, "enemy", c.uid, target)
-    if (next !== state) return { state: next, done: false }
-  }
-
-  // 2) Attaquer avec chaque sbire prêt
-  for (const m of state.enemy.field) {
-    if (!m.canAttack || m.attacksUsed >= 1) continue
-
-    const taunts = state.player.field.filter((t) => getCardDef(t.defId).keywords.includes("taunt"))
-    if (taunts.length > 0) {
-      // Doit attaquer un taunt : preferring tuer le plus gros
-      const killable = taunts.filter((t) => m.attack >= t.health).sort((a, b) => b.attack - a.attack)
-      const pick = killable[0] ?? taunts.slice().sort((a, b) => a.health - b.health)[0]
-      const next = attack(state, "enemy", m.uid, { kind: "minion", uid: pick.uid })
-      if (next !== state) return { state: next, done: false }
-    } else {
-      // Pas de taunt : aller au héros, sauf si un échange est très favorable
-      const heroTarget = canAttack(state, "enemy", m.uid, { kind: "hero" })
-      if (heroTarget) {
-        const next = attack(state, "enemy", m.uid, { kind: "hero" })
-        if (next !== state) return { state: next, done: false }
-        continue
-      }
-      const anyMinion = state.player.field[0]
-      if (anyMinion) {
-        const next = attack(state, "enemy", m.uid, { kind: "minion", uid: anyMinion.uid })
-        if (next !== state) return { state: next, done: false }
-      }
+  // 1. Attaque de base légale.
+  for (const u of allUnitsOfSide(state, SIDE)) {
+    if (canAct(state, u) && canAttackBase(state, u) && canPay(state, SIDE, rules.costAttack)) {
+      return { type: "attack", side: SIDE, attackerUid: u.uid, targetUid: null };
     }
   }
 
-  // 3) Plus rien à faire : fin de tour
-  return { state: endTurn(state), done: true }
+  // 2. Éliminations favorables : cible détruite en un coup (off effectif vs défense).
+  for (const u of allUnitsOfSide(state, SIDE)) {
+    if (!canAct(state, u) || !canPay(state, SIDE, rules.costAttack)) continue;
+    const myOff = effectiveStats(state, u, rules).off;
+    const targets = attackableTargets(state, u, rules)
+      .map((t) => t.targetUid)
+      .filter((uid): uid is string => uid !== null)
+      .map((uid) => state.units[uid])
+      .filter((t) => myOff - effectiveStats(state, t, rules).def >= t.hp);
+    if (targets.length > 0) {
+      // Cible la plus « chère » d'abord (plus grande valeur d'élimination).
+      const cardVal = (uid: string): number => {
+        const c = getCard(state.units[uid].defId);
+        return c.stats ? c.stats.off + c.stats.def + c.stats.mob + c.stats.tac + c.stats.hp : 0;
+      };
+      targets.sort((a, b) => cardVal(b.uid) - cardVal(a.uid));
+      return { type: "attack", side: SIDE, attackerUid: u.uid, targetUid: targets[0].uid };
+    }
+  }
+
+  // 3. Déploiement : carte unité la moins chère jouable, premier secteur disponible.
+  let best: { handIndex: number; sector: SectorIndex; cost: number } | null = null;
+  for (let i = 0; i < p.hand.length; i++) {
+    const card = getCard(p.hand[i]);
+    if (card.kind !== "unit") continue;
+    if (!canPay(state, SIDE, card.cost)) continue;
+    for (let s = 0; s < state.sectors.length; s++) {
+      if (canDeploy(state, SIDE, i, s as SectorIndex, rules)) {
+        if (!best || card.cost < best.cost) best = { handIndex: i, sector: s as SectorIndex, cost: card.cost };
+        break;
+      }
+    }
+  }
+  if (best) {
+    const card = getCard(p.hand[best.handIndex]);
+    return { type: "deploy", side: SIDE, handIndex: best.handIndex, sector: best.sector, stance: card.stance ?? "offensive" };
+  }
+
+  // 4. Progression : arrière-garde → front (front → incursion géré par legalMoves).
+  for (const u of allUnitsOfSide(state, SIDE)) {
+    if (!canAct(state, u) || !canPay(state, SIDE, rules.costMove)) continue;
+    const moves = legalMoves(state, u, rules);
+    const to = moves.includes("front") ? "front" : moves[0];
+    if (to) return { type: "move", side: SIDE, unitUid: u.uid, to };
+  }
+
+  // 5. Rien à faire : passe.
+  return { type: "pass", side: SIDE };
 }

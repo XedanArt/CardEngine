@@ -3,6 +3,28 @@
 Format : une décision par section — contexte, décision, conséquences.
 Pour les nouvelles décisions, ajouter une section en haut, avec la date.
 
+## 2026-12-18 — MVP moteur secteur : décisions d'implémentation
+- **Contexte** : le cahier des charges (5 secteurs, PC, postures, captures) laisse des ambiguïtés;
+  le moteur doit avancer sans bloquer le design.
+- **Décisions** :
+  - Esquive (posture Mobilité) : automatique, 1/manche/unité, payée en PC par le défenseur;
+    riposte (« contre ») : 1/manche/unité, ne consomme PAS l'action de l'attaquant.
+  - Pas d'alternance stricte en phase de commandement (le joueur actif joue, l'IA répond après passage).
+  - Portée d'attaque MVP : même secteur, toutes positions; attaque de base si incursion éligible.
+  - Défausse automatique des cartes excédentaires quand la main pleine (8) dépassée; pas de choix joueur en MVP.
+  - `checkGameEnd` ne vérifie que l'élimination; la victoire territoriale est évaluée en phase domination (`endTurn`).
+  - `couverture` (mot-clé Chasseurs) non implémenté en MVP; mulligan supporté par le moteur, pas exposé dans l'UI.
+  - Piège de test : `frontSinceTurn`/`incursionSinceTurn` valent 0 = « jamais »; mettre `state.turn = 2`
+    avant d'injecter une unité pour tester capture/attaque de base.
+- **Conséquence** : le jeu est testable et rejouable (RNG seedé, `applyAction` pur, `structuredClone`);
+  ajuster ces décisions en PHASE 7 (équilibrage) si les parties montrent des blocages.
+
+## 2026-12-18 — Tests Vitest + fuzz
+- **Contexte** : le smoke test esbuild ne suffit plus; le moteur secteur a des invariants fins (PC, PV, positions).
+- **Décision** : Vitest (`tests/**/*.test.ts`, env node) avec config dédiée à la racine (`vitest.config.ts`)
+  car `vite.config.mjs` fixe root=`src/renderer`. Fuzz test : 8 seeds × 250 actions vérifiant les invariants.
+- **Conséquence** : `npm test` = garde-fou avant chaque commit; helpers `fresh()`/`injectUnit()` dans `tests/helpers.ts`.
+
 ## 2026-12-17 — UI en numbered docs (reprise du format HubStore)
 - **Contexte** : docs disparates (`project_infos.txt`, `stack_infos.txt`, `tree.txt` vide).
 - **Décision** : collection numérotée `00_…` à `10_…` + `changelogs/`, comme HubStore.
