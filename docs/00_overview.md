@@ -18,6 +18,22 @@ Le moteur (`src/game/`) ne connaît ni React, ni le DOM, ni le réseau : ce sont
 transformations pures `GameState -> GameState`. L'UI affiche, l'UI clique, le store
 (Zustand) fait le pont.
 
+## ⚠️ Reboot de conception en cours (17.12.2026)
+
+Un nouveau cahier des charges (jeu de secteurs tactiques : 5 couloirs, PC, postures,
+environments, archétypes Mésozoïque vs Chasseurs) redéfinit le jeu. La conception consolidée
+vit dans [`design/`](design/) :
+
+| Fichier | Contenu |
+|---|---|
+| `design/00_analyse_incoherences.md` | Analyse du cahier des charges : trous de règles, abus, résolutions |
+| `design/01_spec_consolidee.md` | Spécification fonctionnelle consolidée (règles établies vs expérimentales) |
+| `design/02_architecture_technique.md` | Architecture technique du reboot (moteur pur, données, UI) |
+| `design/03_balancing.md` | Paramètres expérimentaux et plan de simulation |
+
+Les docs `01`–`10` décrivent l'ancienne itération (moteur type Hearthstone) ; elles seront
+mises à jour au fil du reboot du moteur.
+
 ## État actuel
 
 - Moteur complet : tours, mana, jeu de cartes, combat, taunt/rush/charge, fatigue, game over
