@@ -9,6 +9,10 @@ const POS_LABELS: Record<Position, string> = {
   incursion: "Incursion",
 };
 
+/**
+ * Cellule d'une zone (une position d'un secteur).
+ * La zone arrière du joueur est cliquable pour le déploiement.
+ */
 function Zone({
   side,
   sector,
@@ -28,17 +32,13 @@ function Zone({
   );
   const cap = capacityFor(rules, position);
 
-  // La zone arrière du joueur est cliquable :
-  //  - carte unité en main sélectionnée → déploiement
-  //  - unité alliée sélectionnée → rien ici (déplacement via ActionPanel)
   const isPlayerRear = side === "player" && position === "rear";
   const handIsUnit =
     selection?.kind === "hand" &&
     game.players.player.hand[selection.index] !== undefined;
   const deployLegal =
     isPlayerRear &&
-    handIsUnit &&
-    selection?.kind === "hand"
+    selection?.kind === "hand" && handIsUnit
       ? canDeploy(game, "player", selection.index, sector, rules)
       : false;
 
@@ -47,19 +47,17 @@ function Zone({
 
   return (
     <div
-      className={`min-h-[52px] rounded border ${zoneRing} bg-zinc-900/60 p-1`}
+      className={`min-h-[46px] rounded border ${zoneRing} bg-zinc-900/60 p-1`}
       onClick={deployLegal ? () => deployTo(sector) : undefined}
       title={deployLegal ? "Déployer ici" : undefined}
     >
       <div className="flex items-center justify-between text-[9px] uppercase tracking-wide text-zinc-500">
-        <span>
-          {side === "player" ? "▼ Vous" : "▲ Ennemi"} — {POS_LABELS[position]}
-        </span>
+        <span>{POS_LABELS[position]}</span>
         <span>
           {units.length}/{cap}
         </span>
       </div>
-      <div className="mt-1 space-y-1">
+      <div className="mt-1 flex flex-col gap-1">
         {units.map((u) => (
           <UnitTile key={u.uid} unit={u} />
         ))}
@@ -68,64 +66,110 @@ function Zone({
   );
 }
 
-export function Board() {
+/**
+ * Bandeau central : identité, propriétaire et capture de chaque secteur.
+ */
+function SectorHeader({ sector }: { sector: SectorIndex }) {
+  const game = useGameStore((s) => s.game);
+  const sec = game.sectors[sector];
+  const env = ENVIRONMENTS.find((e) => e.id === sec.env);
+  const ownerLabel =
+    sec.owner === null
+      ? "Neutre"
+      : sec.owner === "player"
+        ? "Vous"
+        : "Ennemi";
+  return (
+    <div
+      className={`rounded-lg border px-1.5 py-1 text-center ${
+        sec.contested
+          ? "border-amber-600 bg-amber-950/30"
+          : sec.owner === "player"
+            ? "border-emerald-700 bg-emerald-950/20"
+            : sec.owner === "enemy"
+              ? "border-red-800 bg-red-950/20"
+              : "border-zinc-800 bg-zinc-900"
+      }`}
+    >
+      <div className="text-[11px] font-bold text-zinc-200">
+        Secteur {sec.index + 1} — {env?.name ?? sec.env}
+      </div>
+      <div className="text-[10px] text-zinc-400">
+        {ownerLabel}
+        {sec.contested && (
+          <span className="ml-1 font-bold text-amber-400">CONTESTÉ</span>
+        )}
+      </div>
+      <div className="flex justify-around text-[10px]">
+        <span className="text-emerald-400">
+          Capture vous : {sec.capture.player}/2
+        </span>
+        <span className="text-red-400">
+          Capture enn. : {sec.capture.enemy}/2
+        </span>
+      </div>
+      {sec.support && (
+        <div className="text-[10px] text-sky-400">
+          Soutien ({sec.support.side === "player" ? "vous" : "ennemi"})
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Une rangée horizontale de zones couvrant les 5 secteurs.
+ * `rows` : positions affichées, de haut en bas dans la colonne centrale.
+ */
+function ZoneRow({
+  side,
+  positions,
+}: {
+  side: Side;
+  positions: Position[];
+}) {
   const game = useGameStore((s) => s.game);
   return (
-    <div className="grid flex-1 grid-cols-5 gap-2 p-2">
-      {game.sectors.map((sec) => {
-        const env = ENVIRONMENTS.find((e) => e.id === sec.env);
-        const ownerLabel =
-          sec.owner === null
-            ? "Neutre"
-            : sec.owner === "player"
-              ? "Vous"
-              : "Ennemi";
-        return (
-          <div
-            key={sec.index}
-            className={`flex flex-col gap-1 rounded-lg border p-1.5 ${
-              sec.contested
-                ? "border-amber-600"
-                : sec.owner === "player"
-                  ? "border-emerald-700"
-                  : sec.owner === "enemy"
-                    ? "border-red-800"
-                    : "border-zinc-800"
-            }`}
-          >
-            <div className="rounded bg-zinc-800 px-1.5 py-1 text-center">
-              <div className="text-[11px] font-bold text-zinc-200">
-                Secteur {sec.index + 1} — {env?.name ?? sec.env}
-              </div>
-              <div className="text-[10px] text-zinc-400">
-                {ownerLabel}
-                {sec.contested && (
-                  <span className="ml-1 font-bold text-amber-400">CONTESTÉ</span>
-                )}
-              </div>
-              <div className="flex justify-around text-[10px]">
-                <span className="text-emerald-400">
-                  Capture vous : {sec.capture.player}/2
-                </span>
-                <span className="text-red-400">
-                  Capture enn. : {sec.capture.enemy}/2
-                </span>
-              </div>
-              {sec.support && (
-                <div className="text-[10px] text-sky-400">
-                  Soutien ({sec.support.side === "player" ? "vous" : "ennemi"})
-                </div>
-              )}
-            </div>
-            <Zone side="enemy" sector={sec.index} position="rear" />
-            <Zone side="player" sector={sec.index} position="rear" />
-            <Zone side="enemy" sector={sec.index} position="front" />
-            <Zone side="player" sector={sec.index} position="front" />
-            <Zone side="enemy" sector={sec.index} position="incursion" />
-            <Zone side="player" sector={sec.index} position="incursion" />
-          </div>
-        );
-      })}
+    <div className="grid grid-cols-5 gap-2 px-2">
+      {game.sectors.map((sec) => (
+        <div key={sec.index} className="flex flex-col gap-1">
+          {positions.map((pos) => (
+            <Zone key={pos} side={side} sector={sec.index} position={pos} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Table de duel : disposition symétrique.
+ *
+ *   ┌──────────────────────────────────────────────┐
+ *   │  Arrière-garde ennemie                      │  ↑ on part de chez l'ennemi
+ *   │  Front ennemi                                │
+ *   │  Incursion ennemie                             │  ↓ progression vers le centre
+ *   │  ── bandeau secteurs (propriétaire, capture) ──  │
+ *   │  Incursion joueur      (miroir)             │  ↑ progression vers le centre
+ *   │  Front joueur                                               │
+ *   │  Arrière-garde joueur                       │  ↓ ici, chez vous
+ *   └──────────────────────────────────────────────┘
+ *
+ * Les deux armées « avancent » l'une vers l'autre à travers le centre.
+ */
+export function Board() {
+  return (
+    <div className="flex flex-col gap-1 overflow-y-auto py-1">
+      {/* Camp adverse : arrière-garde en haut, incursion vers le centre. */}
+      <ZoneRow side="enemy" positions={["rear", "front", "incursion"]} />
+      {/* Bandeau central : état des 5 secteurs. */}
+      <div className="grid grid-cols-5 gap-2 px-2">
+        {Array.from({ length: 5 }, (_, i) => (
+          <SectorHeader key={i} sector={i as 0 | 1 | 2 | 3 | 4} />
+        ))}
+      </div>
+      {/* Camp joueur : miroir inversé (incursion vers le centre). */}
+      <ZoneRow side="player" positions={["incursion", "front", "rear"]} />
     </div>
   );
 }

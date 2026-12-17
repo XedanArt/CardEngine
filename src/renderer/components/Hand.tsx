@@ -16,29 +16,16 @@ const KIND_STYLES: Record<CardKind, string> = {
   support: "border-amber-800",
 };
 
+/**
+ * Main du joueur, affichée en bas de la table : cartes cliquables.
+ */
 export function Hand() {
   const game = useGameStore((s) => s.game);
   const selection = useGameStore((s) => s.selection);
   const selectHandCard = useGameStore((s) => s.selectHandCard);
 
   return (
-    <div className="flex flex-col gap-1">
-      {/* Main de l'adversaire : uniquement des dos + compte. */}
-      <div className="flex items-center gap-1 px-2 pt-1">
-        <span className="text-[10px] uppercase tracking-wide text-zinc-500">
-          Main ennemie : {game.players.enemy.hand.length}
-        </span>
-        {game.players.enemy.hand.map((_, i) => (
-          <div
-            key={i}
-            className="h-8 w-5 rounded-sm border border-zinc-700 bg-zinc-800"
-            title="Carte ennemie (inconnue)"
-          />
-        ))}
-      </div>
-
-      {/* Main du joueur : cartes cliquables. */}
-      <div className="flex flex-wrap gap-1.5 border-t border-zinc-800 p-2">
+    <div className="flex flex-wrap gap-1.5 border-t border-zinc-800 bg-zinc-900/40 p-2">
         {game.players.player.hand.map((defId, i) => {
           const def = getCard(defId);
           const isSelected = selection?.kind === "hand" && selection.index === i;
@@ -76,7 +63,6 @@ export function Hand() {
         {game.players.player.hand.length === 0 && (
           <span className="p-2 text-xs text-zinc-600">Main vide</span>
         )}
-      </div>
     </div>
   );
 }
