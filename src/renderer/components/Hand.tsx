@@ -35,7 +35,7 @@ export function Hand() {
               key={`${defId}-${i}`}
               onClick={() => selectHandCard(i)}
               title={`${def.name} — ${KIND_LABELS[def.kind]} (${def.cost} PC)\n${def.text}`}
-              className={`flex w-40 flex-col rounded border px-2 py-1.5 text-left transition ${
+              className={`flex h-32 w-52 flex-col rounded border px-2 py-1.5 text-left transition hover:z-10 ${
                 KIND_STYLES[def.kind]
               } ${
                 isSelected
@@ -56,6 +56,9 @@ export function Hand() {
                 {def.kind === "unit" && def.stats
                   ? ` — O${def.stats.off} D${def.stats.def} M${def.stats.mob} T${def.stats.tac} PV${def.stats.hp}`
                   : ""}
+              </span>
+              <span className="mt-1 flex-1 overflow-hidden text-[10px] leading-snug text-zinc-300">
+                {def.text}
               </span>
             </button>
           );
