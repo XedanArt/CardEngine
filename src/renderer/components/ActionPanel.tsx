@@ -177,7 +177,7 @@ export function ActionPanel() {
   if (!body) return null;
 
   return (
-    <div className="flex flex-col gap-1 border-t border-zinc-800 bg-zinc-900 px-2 py-1.5">
+    <div className="flex shrink-0 flex-col gap-1 border-t border-zinc-800 bg-zinc-900 px-2 py-1.5">
       <div className="flex items-center gap-2">
         {body}
         <button onClick={clearSelection} className={btn + " ml-auto"}>

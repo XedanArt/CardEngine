@@ -25,7 +25,7 @@ export function Hand() {
   const selectHandCard = useGameStore((s) => s.selectHandCard);
 
   return (
-    <div className="flex flex-wrap gap-1.5 border-t border-zinc-800 bg-zinc-900/40 p-2">
+    <div className="flex flex-wrap shrink-0 gap-1.5 border-t-2 border-zinc-700 bg-zinc-900/60 p-2">
         {game.players.player.hand.map((defId, i) => {
           const def = getCard(defId);
           const isSelected = selection?.kind === "hand" && selection.index === i;
@@ -35,7 +35,7 @@ export function Hand() {
               key={`${defId}-${i}`}
               onClick={() => selectHandCard(i)}
               title={`${def.name} — ${KIND_LABELS[def.kind]} (${def.cost} PC)\n${def.text}`}
-              className={`flex w-32 flex-col rounded border px-1.5 py-1 text-left transition ${
+              className={`flex w-40 flex-col rounded border px-2 py-1.5 text-left transition ${
                 KIND_STYLES[def.kind]
               } ${
                 isSelected

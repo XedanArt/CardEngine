@@ -7,7 +7,7 @@ import { useGameStore } from "../state/game.store";
 export function EnemyHand() {
   const game = useGameStore((s) => s.game);
   return (
-    <div className="flex items-center gap-1 border-b border-zinc-800 bg-zinc-900/40 px-2 py-1">
+    <div className="flex shrink-0 items-center gap-1 border-b border-zinc-800 bg-zinc-900/40 px-2 py-1">
       <span className="mr-1 text-[10px] uppercase tracking-wide text-red-400/80">
         Main ennemie : {game.players.enemy.hand.length}
       </span>

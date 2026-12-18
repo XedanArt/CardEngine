@@ -47,7 +47,7 @@ function Zone({
 
   return (
     <div
-      className={`min-h-[46px] rounded border ${zoneRing} bg-zinc-900/60 p-1`}
+      className={`flex min-h-[96px] flex-1 flex-col rounded border ${zoneRing} bg-zinc-900/60 p-1`}
       onClick={deployLegal ? () => deployTo(sector) : undefined}
       title={deployLegal ? "Déployer ici" : undefined}
     >
@@ -130,9 +130,9 @@ function ZoneRow({
 }) {
   const game = useGameStore((s) => s.game);
   return (
-    <div className="grid grid-cols-5 gap-2 px-2">
+    <div className="grid flex-1 grid-cols-5 gap-2 px-2">
       {game.sectors.map((sec) => (
-        <div key={sec.index} className="flex flex-col gap-1">
+        <div key={sec.index} className="flex flex-col gap-1 min-h-0">
           {positions.map((pos) => (
             <Zone key={pos} side={side} sector={sec.index} position={pos} />
           ))}
@@ -159,7 +159,7 @@ function ZoneRow({
  */
 export function Board() {
   return (
-    <div className="flex flex-col gap-1 overflow-y-auto py-1">
+    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-1">
       {/* Camp adverse : arrière-garde en haut, incursion vers le centre. */}
       <ZoneRow side="enemy" positions={["rear", "front", "incursion"]} />
       {/* Bandeau central : état des 5 secteurs. */}
