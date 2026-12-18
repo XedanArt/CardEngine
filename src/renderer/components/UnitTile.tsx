@@ -60,7 +60,7 @@ export function UnitTile({ unit }: { unit: UnitInstance }) {
     <button
       title={title}
       onClick={() => (isEnemy ? clickEnemyUnit(unit.uid) : clickOwnUnit(unit.uid))}
-      className={`w-full rounded border ${ring} ${dim} bg-zinc-800 px-1.5 py-1 text-left hover:border-zinc-500`}
+      className={`min-w-0 flex-1 rounded border ${ring} ${dim} bg-zinc-800 px-1.5 py-1 text-left hover:border-zinc-500`}
     >
       <div className="truncate text-[11px] font-bold text-zinc-100">{def.name}</div>
       <div className="flex justify-between text-[10px] text-zinc-400">

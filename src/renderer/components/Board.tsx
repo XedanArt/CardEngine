@@ -57,7 +57,7 @@ function Zone({
           {units.length}/{cap}
         </span>
       </div>
-      <div className="mt-1 flex flex-col gap-1">
+      <div className="mt-1 flex flex-1 flex-row flex-wrap gap-1">
         {units.map((u) => (
           <UnitTile key={u.uid} unit={u} />
         ))}
