@@ -3,6 +3,21 @@
 Format : une décision par section — contexte, décision, conséquences.
 Pour les nouvelles décisions, ajouter une section en haut, avec la date.
 
+## 2026-12-19 — UI table de duel symétrique (miroir haut/bas)
+- **Contexte** : le layout initial (sidebars latérales, main joueur au milieu) rendait le
+  duel peu lisible ; l'utilisateur voulait une table de jeu « vers le milieu » : main
+  adverse en haut, board adverse, secteurs au centre, puis le miroir inversé du camp du
+  joueur et sa main tout en bas.
+- **Décisions** :
+  - `App.tsx` : grille symétrique `TopBar` + (InfoSidebar joueur | colonne centrale | InfoSidebar ennemie) ;
+    colonne centrale = EnemyHand en haut, Board plein écran au centre, ActionPanel, main joueur en bas.
+  - Board plein écran (toute la hauteur restante), cases épaisses ; cartes de main `h-32 w-52`
+    avec description de la carte affichée directement (plus besoin de bulle).
+  - Unités d'une même case affichées côte à côte (flex row) plutôt qu'empilées.
+  - Doc règles joueur casual ajoutée (`11_regles_joueur.md`).
+- **Conséquence** : tout l'espace vertical est occupé par le duel ; lisibilité accrue sans
+  interaction supplémentaire ; les docs techniques (00/02/03/04/05/06/10) réalignées sur le réel.
+
 ## 2026-12-18 — MVP moteur secteur : décisions d'implémentation
 - **Contexte** : le cahier des charges (5 secteurs, PC, postures, captures) laisse des ambiguïtés;
   le moteur doit avancer sans bloquer le design.

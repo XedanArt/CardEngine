@@ -18,11 +18,12 @@ Le moteur (`src/game/`) ne connaît ni React, ni le DOM, ni le réseau : ce sont
 transformations pures `GameState -> GameState`. L'UI affiche, l'UI clique, le store
 (Zustand) fait le pont.
 
-## ⚠️ Reboot de conception en cours (17.12.2026)
+## Reboot de conception (17-19.12.2026) — moteur secteur implémenté
 
 Un nouveau cahier des charges (jeu de secteurs tactiques : 5 couloirs, PC, postures,
-environments, archétypes Mésozoïque vs Chasseurs) redéfinit le jeu. La conception consolidée
-vit dans [`design/`](design/) :
+environments, archétypes Mésozoïque vs Chasseurs) a redéfini le jeu. Le moteur secteur est
+implémenté et testé (26 tests Vitest verts), l'UI a été refondue en table de duel
+symétrique. La conception consolidée vit dans [`design/`](design/) :
 
 | Fichier | Contenu |
 |---|---|
@@ -31,18 +32,19 @@ vit dans [`design/`](design/) :
 | `design/02_architecture_technique.md` | Architecture technique du reboot (moteur pur, données, UI) |
 | `design/03_balancing.md` | Paramètres expérimentaux et plan de simulation |
 
-Les docs `01`–`10` décrivent l'ancienne itération (moteur type Hearthstone) ; elles seront
-mises à jour au fil du reboot du moteur.
+Les docs `01`–`10` décrivent l'itération actuelle (moteur de secteurs).
 
 ## État actuel
 
-- Moteur complet : tours, mana, jeu de cartes, combat, taunt/rush/charge, fatigue, game over
-- IA basique (une action par appel)
-- UI complète : sidebar gauche/droite (camp, mana, deck, cimetière), main haut/bas,
-  board central, journal, indicateur de tour
-- 12 définitions de cartes + deck de départ de 20 cartes
-- À venir : ciblage visuel des sorts, animations (Framer Motion), tests vitest,
-  multijoueur, Electron build
+- Moteur secteur complet : 5 secteurs, PC, postures, captures, environments, fatigue,
+  mulligan, RNG seedé — 100 % pur et déterministe
+- Collection : 60 cartes (30 par archétype), deck de départ = 30 cartes par archétype
+- Tests : 26 Vitest (règles, déterminisme, fuzz) — verts
+- IA gloutonne (une action par appel)
+- UI : table de duel symétrique (miroir haut/bas), board plein écran, cartes de main
+  avec description visible, unités d'une même case côte à côte
+- À venir : mulligan exposé à l'UI, mécanique `couverture` (Chasseurs), équilibrage
+  par simulation (PHASE 7), extension de collection, multijoueur, Electron build
 
 ## Navigation de la doc
 
@@ -58,4 +60,5 @@ mises à jour au fil du reboot du moteur.
 | `08_roadmap.md` | Prochaines étapes |
 | `09_decisions.md` | ADR courts |
 | `10_troubleshooting.md` | Dépannage |
+| `11_regles_joueur.md` | Règles du jeu, guide joueur casual |
 | `changelogs/` | Journal par date |

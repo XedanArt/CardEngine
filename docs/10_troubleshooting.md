@@ -2,9 +2,9 @@
 
 ## Erreurs de type après déplacement de fichier
 
-Les composants de `src/renderer/components/<groupe>/` importent le moteur via
-`../../../game/...` (3 niveaux). Un nouveau sous-dossier de niveau 3 casse le chemin —
-ajuster le nombre de `../`. Vérifier avec `npx tsc --noEmit`.
+Les composants de `src/renderer/components/` vivent à plat et importent le moteur via
+`../../game` (2 niveaux). Un nouveau sous-dossier casse le chemin — ajuster le nombre de
+`../`. Vérifier avec `npx tsc --noEmit`.
 
 ## Fichiers `.js` / `.d.ts` compilés à côté des sources
 
@@ -25,7 +25,7 @@ mute un état local qui devrait venir du moteur, c'est le bug.
 
 ## L'IA ne joue pas
 
-`aiBusy` est-il vrai ? La boucle s'arrête proprement si `phase !== "playing"` ou si ce
+`aiBusy` est-il vrai ? La boucle s'arrête proprement si `phase === "over"` ou si ce
 n'est plus le tour de l'ennemi — vérifier `game.phase` et `game.active` dans le store.
 
 ## Electron : fenêtre blanche
